@@ -6646,7 +6646,10 @@ warningSourceDetailHTML=function(x,indicator){
  const view=warningDetailView(payload,S.liqSource),rows=view.rows.slice((view.page-1)*view.size,view.page*view.size);
  const template=document.createElement('template');template.innerHTML=html;
  const table=template.content.querySelector('.tw-source-table');if(!table)return html;
- const head=document.createElement('th');head.className='wl168-label-column';head.scope='col';head.setAttribute('aria-label','明细标记');table.tHead?.rows[0]?.prepend(head);
+ const head=document.createElement('th');head.className='wl168-label-column';head.scope='col';head.append(document.createTextNode('明细标记'));
+ const help=document.createElement('button');help.type='button';help.className='wl168-marker-help';help.textContent='ⓘ';
+ const definitions='按本批次运行时的匹配结果标记：\n本次预警：本批次新增、促成本次预警生成的异常明细。\n白名单：本批次运行时已在白名单中的明细。\n灰名单：本批次运行时已在灰名单中的明细。';
+ help.dataset.wl168MarkerHelp=definitions;head.dataset.wl168MarkerHelp=definitions;help.setAttribute('aria-label','明细标记说明');head.append(help);table.tHead?.rows[0]?.prepend(head);
  table.querySelectorAll('tbody tr').forEach((tr,i)=>{
   if(!rows[i]){if(tr.cells[0]?.hasAttribute('colspan'))tr.cells[0].colSpan+=1;return;}
   const cell=document.createElement('td');cell.className='wl168-label-column';
@@ -6656,7 +6659,28 @@ warningSourceDetailHTML=function(x,indicator){
  });
  return template.innerHTML;
 };
-const wl168MarkerColumnStyle=document.createElement('style');wl168MarkerColumnStyle.textContent='.tw-source-table .wl168-label-column{width:96px!important;min-width:96px!important;max-width:96px!important;box-sizing:border-box;white-space:nowrap;padding-left:12px!important;padding-right:12px!important;text-align:left!important}.tw-source-table .wl168-label-column .wl168-new{margin:0;vertical-align:middle}.tw-source-table .wl168-detail-white{background:#eef7f1;color:#367151}.tw-source-table .wl168-detail-gray{background:#edf2f8;color:#516985}';document.head.append(wl168MarkerColumnStyle);
+const wl168MarkerColumnStyle=document.createElement('style');wl168MarkerColumnStyle.textContent='.tw-source-table .wl168-label-column{width:120px!important;min-width:120px!important;max-width:120px!important;box-sizing:border-box;white-space:nowrap;padding-left:12px!important;padding-right:12px!important;text-align:left!important}.tw-source-table .wl168-label-column .wl168-new{margin:0;vertical-align:middle}.tw-source-table .wl168-detail-white{background:#eef7f1;color:#367151}.tw-source-table .wl168-detail-gray{background:#edf2f8;color:#516985}.wl168-marker-help{display:inline-flex;align-items:center;justify-content:center;margin-left:5px;padding:0;width:16px;height:18px;border:0;background:transparent;color:#8b9db5;font:inherit;font-size:13px;cursor:help;vertical-align:middle}.wl168-marker-help:focus-visible{outline:2px solid #7aa7f6;outline-offset:2px;border-radius:3px}.wl168-marker-tooltip{position:fixed;z-index:2147483646;width:360px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 16px;background:#fff;border:1px solid #dce5f2;border-radius:6px;box-shadow:0 6px 24px #18345824;color:#4e6687;font:12px/1.8 "Microsoft YaHei","PingFang SC",sans-serif;white-space:normal;pointer-events:none;text-align:left}.wl168-marker-tooltip p{margin:0 0 8px}.wl168-marker-tooltip p:last-child{margin-bottom:0}.wl168-marker-tooltip .wl168-marker-tooltip-title{font-weight:600;color:#183458}';document.head.append(wl168MarkerColumnStyle);
+// 提示挂载到 body，避免被明细表格的滚动容器裁切。
+let wl168MarkerTooltip=null,wl168MarkerAnchor=null;
+function wl168HideMarkerHelp(){
+ wl168MarkerAnchor?.removeAttribute('aria-describedby');wl168MarkerTooltip?.remove();wl168MarkerTooltip=null;wl168MarkerAnchor=null;
+}
+function wl168ShowMarkerHelp(anchor){
+ if(wl168MarkerAnchor===anchor&&wl168MarkerTooltip?.isConnected)return;
+ wl168HideMarkerHelp();const text=anchor.dataset.wl168MarkerHelp;if(!text)return;
+ const tip=document.createElement('div');tip.id='wl168-marker-tooltip';tip.className='wl168-marker-tooltip';tip.setAttribute('role','tooltip');
+ text.split('\n').forEach((line,i)=>{const p=document.createElement('p');p.textContent=line;if(!i)p.className='wl168-marker-tooltip-title';tip.append(p);});
+ document.body.append(tip);wl168MarkerTooltip=tip;wl168MarkerAnchor=anchor;anchor.setAttribute('aria-describedby',tip.id);
+ const rect=anchor.getBoundingClientRect(),box=tip.getBoundingClientRect();
+ tip.style.left=Math.max(12,Math.min(rect.left,innerWidth-box.width-12))+'px';
+ tip.style.top=Math.max(12,rect.bottom+8+box.height<=innerHeight-12?rect.bottom+8:rect.top-box.height-8)+'px';
+}
+document.addEventListener('mouseover',e=>{const anchor=e.target.closest?.('[data-wl168-marker-help]');if(anchor)wl168ShowMarkerHelp(anchor);else wl168HideMarkerHelp();});
+document.addEventListener('mouseout',e=>{if(wl168MarkerAnchor&&!wl168MarkerAnchor.contains(e.relatedTarget))wl168HideMarkerHelp();});
+document.addEventListener('focusin',e=>{const anchor=e.target.closest?.('[data-wl168-marker-help]');if(anchor)wl168ShowMarkerHelp(anchor);});
+document.addEventListener('focusout',e=>{if(e.target.closest?.('[data-wl168-marker-help]'))wl168HideMarkerHelp();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')wl168HideMarkerHelp();});
+window.addEventListener('scroll',wl168HideMarkerHelp,true);window.addEventListener('resize',wl168HideMarkerHelp);
 const wl168SeenStatus=new Map(W.map(x=>[x.id,x.status]));
 const wl168WarningRenderBase=renderDrawers;
 renderDrawers=function(){for(const x of W){const before=wl168SeenStatus.get(x.id);if(before&&before!=='closed'&&x.status==='closed')window.cec168Whitelist?.closeWarning(x.id);wl168SeenStatus.set(x.id,x.status);}return wl168WarningRenderBase.apply(this,arguments);};
