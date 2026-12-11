@@ -6631,11 +6631,12 @@ window.addEventListener('cec-task-role-change',()=>{S.apprQ='';S.apprModel='';S.
 /* v1.6.8 预警明细新增标记：保留批次结果，不随当前名单状态重算。 */
 const wl168WarningPayloadBase=warningDetailPayload;
 warningDetailPayload=function(x,indicator){
- if(x._wl168Sources)return {modelName:x.model,businessName:'异常明细',expression:'',substitution:'',atoms:[],sources:x._wl168Sources.map(s=>({...s,columns:s.columns.filter(c=>c[0]!=='__wl168New')}))};
+ if(x._wl168Sources)return {modelName:x.model,businessName:'异常明细',expression:'',substitution:'',atoms:[],sources:x._wl168Sources.map(s=>({...s,columns:s.columns.filter(c=>!['__wl168New','__wl168Status'].includes(c[0]))}))};
  const result=wl168WarningPayloadBase(x,indicator);if(!result?.sources)return result;
  return {...result,sources:result.sources.map(source=>{
   const flags=window.cec168Whitelist?.warningSnapshot(x,source)||(source.rows||[]).map(()=>true);
-  return {...source,columns:(source.columns||[]).filter(c=>c[0]!=='__wl168New'),rows:(source.rows||[]).map((row,i)=>({...row,__wl168New:flags[i]?'新增':'—'}))};
+  const labels=window.cec168Whitelist?.warningLabels(x,source)||[];
+  return {...source,columns:(source.columns||[]).filter(c=>!['__wl168New','__wl168Status'].includes(c[0])),rows:(source.rows||[]).map((row,i)=>({...row,__wl168New:flags[i]?'新增':'—',__wl168Status:labels[i]||''}))};
  })};
 };
 const wl168WarningHTMLBase=warningSourceDetailHTML;
@@ -6649,12 +6650,13 @@ warningSourceDetailHTML=function(x,indicator){
  table.querySelectorAll('tbody tr').forEach((tr,i)=>{
   if(!rows[i]){if(tr.cells[0]?.hasAttribute('colspan'))tr.cells[0].colSpan+=1;return;}
   const cell=document.createElement('td');cell.className='wl168-label-column';
-  if(rows[i].__wl168New==='新增'){const tag=document.createElement('span');tag.className='wl168-new';tag.textContent='本次预警';cell.append(tag);}
+  const fresh=rows[i].__wl168New==='新增',status=rows[i].__wl168Status;
+  if(fresh||status==='白名单'||status==='灰名单'){const tag=document.createElement('span');tag.className='wl168-new'+(fresh?'':status==='白名单'?' wl168-detail-white':' wl168-detail-gray');tag.textContent=fresh?'本次预警':status;cell.append(tag);} 
   tr.prepend(cell);
  });
  return template.innerHTML;
 };
-const wl168MarkerColumnStyle=document.createElement('style');wl168MarkerColumnStyle.textContent='.tw-source-table .wl168-label-column{width:96px!important;min-width:96px!important;max-width:96px!important;box-sizing:border-box;white-space:nowrap;padding-left:12px!important;padding-right:12px!important;text-align:left!important}.tw-source-table .wl168-label-column .wl168-new{margin:0;vertical-align:middle}';document.head.append(wl168MarkerColumnStyle);
+const wl168MarkerColumnStyle=document.createElement('style');wl168MarkerColumnStyle.textContent='.tw-source-table .wl168-label-column{width:96px!important;min-width:96px!important;max-width:96px!important;box-sizing:border-box;white-space:nowrap;padding-left:12px!important;padding-right:12px!important;text-align:left!important}.tw-source-table .wl168-label-column .wl168-new{margin:0;vertical-align:middle}.tw-source-table .wl168-detail-white{background:#eef7f1;color:#367151}.tw-source-table .wl168-detail-gray{background:#edf2f8;color:#516985}';document.head.append(wl168MarkerColumnStyle);
 const wl168SeenStatus=new Map(W.map(x=>[x.id,x.status]));
 const wl168WarningRenderBase=renderDrawers;
 renderDrawers=function(){for(const x of W){const before=wl168SeenStatus.get(x.id);if(before&&before!=='closed'&&x.status==='closed')window.cec168Whitelist?.closeWarning(x.id);wl168SeenStatus.set(x.id,x.status);}return wl168WarningRenderBase.apply(this,arguments);};
@@ -13660,7 +13662,7 @@ function wl168RunConfirm(){
  if(!inputs.length){document.getElementById('wl168-error').textContent='当前模型未配置可执行的数据项，请先完善模型配置。';return;}
  const results=window.cec168Whitelist.execute(m.id,inputs,batch),produced=results.filter(r=>r.warning),at=mxNow();
  for(const result of produced){
-  const sources=[];for(const f of fields){const rows=result.items.filter(x=>x.mid===f.mid&&x.code===f.code);if(!rows.length)continue;const columns=f.config?.fields||[{code:'business_no',name:'业务编号'}],sm=smModels.find(s=>s.id===f.mid);sources.push({id:f.ref,key:f.ref,name:f.name,model:sm?.name,fieldCodes:[f.code],leafName:f.name,columns:columns.map(c=>[c.code,c.name]),rows:rows.map(x=>({...x.values,__wl168New:x.new?'新增':'—'}))});}
+  const sources=[];for(const f of fields){const rows=result.items.filter(x=>x.mid===f.mid&&x.code===f.code);if(!rows.length)continue;const columns=f.config?.fields||[{code:'business_no',name:'业务编号'}],sm=smModels.find(s=>s.id===f.mid);sources.push({id:f.ref,key:f.ref,name:f.name,model:sm?.name,fieldCodes:[f.code],leafName:f.name,columns:columns.map(c=>[c.code,c.name]),rows:rows.map(x=>({...x.values,__wl168New:x.new?'新增':'—',__wl168Status:x.new?'':x.record?.status||''}))});}
   const warning={id:result.warning,title:m.name+'异常预警',domain:mxDomain(m.domainId)?.name||'财务司库',subdomain:mxSub(m.subdomainId)?.name||'',company:result.org,model:m.name,version:m.live.version||'V1.0',batch,period:at.slice(0,10),triggeredAt:at,risk:'中',status:'pending',deadline:'',owner:users[0],amount:'—',summary:'本次模型运行发现新增异常明细，请核实处置。',metrics:[{name:'异常明细',value:result.items.length,threshold:'存在新增异常明细',config:true,rows:[]}],runs:[],history:[],_wl168Sources:sources};
   wl168.warnings.push(warning);window.cec168Warnings?.add(warning);
  }
@@ -13766,6 +13768,18 @@ window.cec168Whitelist={
    return record.warning===x.id;
   });
   wl168.snapshots[key]=flags;wl168Save();return flags;
+ },
+ // 保存批次内已有名单的类别，与“本次预警”标记一并保留。
+ warningLabels(x,source){
+  const flags=this.warningSnapshot(x,source),key=x.id+'::'+(source.key||source.id);
+  wl168.snapshotLabels??={};if(wl168.snapshotLabels[key])return wl168.snapshotLabels[key];
+  const model=smModels.find(m=>m.id===source.model||m.name===source.model),field=source.fieldCodes?.[0],config=model?wl168Effective(model.id,field,wl168):null,m=window.cecModelViewBridge?.findByName(x.model);
+  const labels=(source.rows||[]).map((row,i)=>{
+   if(flags[i]||!config||!m)return '';
+   const signature=wl168Signature(config.fields),values=Object.fromEntries(config.fields.map(f=>[f.code,row[f.code]??''])),valueKey=wl168ValuesKey(config.fields,values);
+   const record=wl168.records.find(r=>r.modelId===m.id&&r.org===x.company&&r.signature===signature&&wl168ValuesKey(config.fields,r.values)===valueKey);
+   return ['白名单','灰名单'].includes(record?.status)?record.status:'';
+  });wl168.snapshotLabels[key]=labels;wl168Save();return labels;
  },
  closeWarning(id){let changed=false;for(const r of wl168.records)if(r.warning===id){r.status='白名单';r.updated=mxNow();changed=true;}if(changed){wl168Save();if(document.querySelector('.wl168-list'))wl168RefreshList();}},
  // 供现有模型运行入口复用，同批次按机构先判定再写入。
