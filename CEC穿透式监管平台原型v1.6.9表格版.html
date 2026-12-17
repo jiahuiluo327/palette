@@ -4711,14 +4711,13 @@ function dp169SourceFromPayload(source) {
   const columns = source.columns || [];
   const fields = columns.map(column => Array.isArray(column) ? column[1] : String(column));
   const keys = columns.map(column => Array.isArray(column) ? column[0] : String(column));
-  const marked = (source.rows || []).some(row => row.__wl168Status || row.__wl168New);
   const rows = (source.rows || []).map(row => {
     const out = {};
     keys.forEach((key, index) => { out[fields[index]] = row[key] ?? row[fields[index]] ?? '—'; });
-    if (marked) out['明细标记'] = row.__wl168Status || row.__wl168New || '—';
+    out['明细标记'] = row.__wl168New==='新增'?'本次预警':['白名单','灰名单'].includes(row.__wl168Status)?row.__wl168Status:'';
     return out;
   });
-  if (marked) fields.push('明细标记');
+  fields.unshift('明细标记');
   const numeric = fields.filter(name => /金额|规模|本金|数量|万元|余额/.test(name));
   return {name: source.name || '业务明细', fields: fields.length ? fields : ['明细'], rows, numeric};
 }
@@ -4769,8 +4768,14 @@ function dp169Calculations(warning, metric, records, payload) {
 }
 function dp169BuildConfig(warning) {
   const demo = DP169_MODELS.find(model => model.warning.id === warning?.id || (warning?.model && model.warning.model === warning.model && String(warning.id || '').startsWith('DEMO-YJ-')));
+  if (demo && String(warning?.id || '').startsWith('DEMO-YJ-')) {
+    const rules=(warning.dpRules||demo.rules).map(rule=>({...rule,items:rule.items.map(item=>({...item,sources:(item.sources||[]).map(source=>({
+      ...source,fields:['明细标记',...source.fields.filter(field=>field!=='明细标记')],
+      rows:source.rows.map(row=>({...row,'明细标记':row['明细标记']??'本次预警'}))
+    }))}))}));
+    return {key:demo.key,warning,rules};
+  }
   if (warning?.dpRules) return {key: warning.id, warning, rules: warning.dpRules};
-  if (demo && String(warning?.id || '').startsWith('DEMO-YJ-')) return {key: demo.key, warning, rules: demo.rules};
   const metrics = (warning?.metrics || []).length ? warning.metrics : [];
   const indicators = typeof penetrationIndicators === 'function' ? penetrationIndicators(warning) : [];
   const grouped = metrics.length > 1 && /且/.test(String(warning?.summary || ''));
@@ -4939,6 +4944,7 @@ function dp169Export(source, state, key) {
 function dp169RenderTable(source, state, key) {
   state.sourceDraft??={id:0,relation:'and',children:[{id:1,field:'',op:'',value:''}]};
 
+  const markerHelp='按本批次运行时的匹配结果标记：\n本次预警：本批次新增、促成本次预警生成的异常明细。\n白名单：本批次运行时已在白名单中的明细。\n灰名单：本批次运行时已在灰名单中的明细。';
   const data = dp169FilteredRows(source, state);
   const pages = Math.max(1, Math.ceil(data.length / state.size));
   state.page = Math.max(1, Math.min(state.page, pages));
@@ -4948,7 +4954,7 @@ function dp169RenderTable(source, state, key) {
   return `<div class="dp-table-head"><div class="dp-tools"><button type="button" data-filter-toggle aria-expanded="${state.filterOpen}">${dp169Icon('filter')}筛选</button><button type="button" data-columns-toggle aria-expanded="${state.columnOpen}">${dp169Icon('columns')}列设置</button><button type="button" data-export>${dp169Icon('export')}导出</button></div></div>
     <div class="dp-source-tree" ${state.filterOpen?'':'hidden'}>${dp169SourceTree(state.sourceDraft,source.fields)}<div class="dst-submit"><button data-dst-query>查询</button><button data-dst-reset>重置</button></div></div>
     <div class="dp-columns" ${state.columnOpen ? '' : 'hidden'}><div class="dp-section-row"><span>显示字段（${state.columns.length}/${source.fields.length}）</span><button type="button" class="dp-link" data-columns-all>显示全部</button></div><div class="dp-column-grid">${source.fields.map(name => `<label><input type="checkbox" data-column value="${dp169Esc(name)}" ${state.columns.includes(name) ? 'checked' : ''}>${dp169Esc(name)}</label>`).join('')}</div></div>
-    <div class="dp-scroll" style="margin-top:10px"><table class="dp-table ${source.fields.length > 5 ? 'dp-wide' : ''}" aria-label="${dp169Esc(source.name)}"><thead><tr>${state.columns.map(name => `<th ${name.length > 12 ? 'data-long' : ''} aria-sort="${state.sort === name ? (state.direction === 1 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="dp-sort" data-sort="${dp169Esc(name)}">${dp169Esc(name)}<span class="dp-sort-arrow">${state.sort === name ? (state.direction === 1 ? '↑' : '↓') : '↕'}</span></button></th>`).join('')}</tr></thead><tbody>${pageRows.map(row => `<tr>${state.columns.map(name => `<td ${source.numeric?.includes(name) ? 'class="dp-num"' : ''}>${dp169Esc(row[name])}</td>`).join('')}</tr>`).join('') || `<tr><td class="dp-empty" colspan="${Math.max(1, state.columns.length)}">${result.pending?'尚未查询，请点击查询获取数据':'暂无符合条件的数据'}</td></tr>`}</tbody></table></div>${dp169Pagination('source', data.length, state.page, state.size, '条来源明细')}`;
+    <div class="dp-scroll" style="margin-top:10px"><table class="dp-table ${source.fields.length > 5 ? 'dp-wide' : ''}" aria-label="${dp169Esc(source.name)}"><thead><tr>${state.columns.map(name => name==='明细标记'?`<th class="wl168-label-column" scope="col">明细标记<button type="button" class="wl168-marker-help" data-wl168-marker-help="${dp169Esc(markerHelp)}" aria-label="明细标记说明">ⓘ</button></th>`:`<th ${name.length > 12 ? 'data-long' : ''} aria-sort="${state.sort === name ? (state.direction === 1 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="dp-sort" data-sort="${dp169Esc(name)}">${dp169Esc(name)}<span class="dp-sort-arrow">${state.sort === name ? (state.direction === 1 ? '↑' : '↓') : '↕'}</span></button></th>`).join('')}</tr></thead><tbody>${pageRows.map(row => `<tr>${state.columns.map(name => name==='明细标记'?`<td class="wl168-label-column">${row[name]?`<span class="wl168-new ${row[name]==='白名单'?'wl168-detail-white':row[name]==='灰名单'?'wl168-detail-gray':''}">${dp169Esc(row[name])}</span>`: ''}</td>`:`<td ${source.numeric?.includes(name) ? 'class="dp-num"' : ''}>${dp169Esc(row[name])}</td>`).join('')}</tr>`).join('') || `<tr><td class="dp-empty" colspan="${Math.max(1, state.columns.length)}">暂无符合条件的数据</td></tr>`}</tbody></table></div>${dp169Pagination('source', data.length, state.page, state.size, '条来源明细')}`;
 }
 function dp169SourcesOf(rule) {
   const sources = [];
@@ -7588,7 +7594,7 @@ warningSourceDetailHTML=function(x,indicator){
  });
  return template.innerHTML;
 };
-const wl168MarkerColumnStyle=document.createElement('style');wl168MarkerColumnStyle.textContent='.tw-source-table .wl168-label-column{width:120px!important;min-width:120px!important;max-width:120px!important;box-sizing:border-box;white-space:nowrap;padding-left:12px!important;padding-right:12px!important;text-align:left!important}.tw-source-table .wl168-label-column .wl168-new{margin:0;vertical-align:middle}.tw-source-table .wl168-detail-white{background:#eef7f1;color:#367151}.tw-source-table .wl168-detail-gray{background:#edf2f8;color:#516985}.wl168-marker-help{display:inline-flex;align-items:center;justify-content:center;margin-left:5px;padding:0;width:16px;height:18px;border:0;background:transparent;color:#8b9db5;font:inherit;font-size:13px;cursor:help;vertical-align:middle}.wl168-marker-help:focus-visible{outline:2px solid #7aa7f6;outline-offset:2px;border-radius:3px}.wl168-marker-tooltip{position:fixed;z-index:2147483646;width:360px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 16px;background:#fff;border:1px solid #dce5f2;border-radius:6px;box-shadow:0 6px 24px #18345824;color:#4e6687;font:12px/1.8 "Microsoft YaHei","PingFang SC",sans-serif;white-space:normal;pointer-events:none;text-align:left}.wl168-marker-tooltip p{margin:0 0 8px}.wl168-marker-tooltip p:last-child{margin-bottom:0}.wl168-marker-tooltip .wl168-marker-tooltip-title{font-weight:600;color:#183458}';document.head.append(wl168MarkerColumnStyle);
+const wl168MarkerColumnStyle=document.createElement('style');wl168MarkerColumnStyle.textContent=':is(.tw-source-table,.dp-table) .wl168-label-column{width:120px!important;min-width:120px!important;max-width:120px!important;box-sizing:border-box;white-space:nowrap;padding-left:12px!important;padding-right:12px!important;text-align:left!important}:is(.tw-source-table,.dp-table) .wl168-label-column .wl168-new{margin:0;vertical-align:middle}:is(.tw-source-table,.dp-table) .wl168-detail-white{background:#eef7f1;color:#367151}:is(.tw-source-table,.dp-table) .wl168-detail-gray{background:#edf2f8;color:#516985}.wl168-marker-help{display:inline-flex;align-items:center;justify-content:center;margin-left:5px;padding:0;width:16px;height:18px;border:0;background:transparent;color:#8b9db5;font:inherit;font-size:13px;cursor:help;vertical-align:middle}.wl168-marker-help:focus-visible{outline:2px solid #7aa7f6;outline-offset:2px;border-radius:3px}.wl168-marker-tooltip{position:fixed;z-index:2147483646;width:360px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 16px;background:#fff;border:1px solid #dce5f2;border-radius:6px;box-shadow:0 6px 24px #18345824;color:#4e6687;font:12px/1.8 "Microsoft YaHei","PingFang SC",sans-serif;white-space:normal;pointer-events:none;text-align:left}.wl168-marker-tooltip p{margin:0 0 8px}.wl168-marker-tooltip p:last-child{margin-bottom:0}.wl168-marker-tooltip .wl168-marker-tooltip-title{font-weight:600;color:#183458}';document.head.append(wl168MarkerColumnStyle);
 // 提示挂载到 body，避免被明细表格的滚动容器裁切。
 let wl168MarkerTooltip=null,wl168MarkerAnchor=null;
 function wl168HideMarkerHelp(){
